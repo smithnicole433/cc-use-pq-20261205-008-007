@@ -17,8 +17,14 @@ function approved(q, active, row) {
   const verified = reconstruct(q, evidence.review);
   ensure(verified.approval?.event === row.id && verified.candidate === active.doc.id, 'handover_integrity',
     'Approval does not certify this reference policy');
+  const saved = q.get('SELECT report FROM reviews WHERE digest = ?', evidence.review);
+  const report = JSON.parse(saved.report);
   return {
     basis: 'review', event: row.id, time: row.time, review: verified.digest, operator: verified.approval.operator,
+    taskEvidence: report.taskEvidence.map((finding) => ({
+      task: finding.task, contract: finding.contract, status: finding.status,
+      window: finding.window, occurred: finding.occurred, seen: finding.seen, minimum: finding.minimum,
+    })),
   };
 }
 

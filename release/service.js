@@ -10,6 +10,7 @@ import { inspectLedger } from './ledger.js';
 import { preliminary } from './precheck.js';
 import { trace } from '../policy/trace.js';
 import { reconstruct } from './audit.js';
+import { submitTask, taskPage } from './taskStore.js';
 import { activeNetwork, approve, install, readPolicy, saveReview, savedReview, stagePolicy } from './workflow.js';
 
 export function boundaryService({ database, clock = Date.now }) {
@@ -23,6 +24,13 @@ export function boundaryService({ database, clock = Date.now }) {
     install: (network, baseline) => q.write(() => install(q, network, baseline, now())),
     stage: (rules) => q.write(() => stagePolicy(q, rules, now())),
     submit: (evidence) => q.write(() => submit(q, activeNetwork(installation(q)), evidence, now())),
+    submitTask: (evidence) => q.write(() =>
+      submitTask(q, activeNetwork(installation(q)), evidence, now())),
+    tasks: (span, task = null) => {
+      const window = boundedWindow(span);
+      const filter = task === null ? null : token(task, 'task');
+      return q.read(() => taskPage(q, activeNetwork(installation(q)), window, filter));
+    },
     review: (window) => q.write(() => saveReview(q, window, now())),
     approve: (input) => q.write(() => approve(q, input, now())),
     getReview: (hash) => q.read(() => savedReview(q, hash)),

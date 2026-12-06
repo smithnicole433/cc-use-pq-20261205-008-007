@@ -40,6 +40,20 @@ CREATE TABLE IF NOT EXISTS events (
 ) STRICT;
 `;
 
+const TASK_SCHEMA = `
+CREATE TABLE IF NOT EXISTS task_records (
+  task TEXT NOT NULL,
+  window_from INTEGER NOT NULL,
+  window_through INTEGER NOT NULL,
+  occurred INTEGER NOT NULL CHECK (occurred IN (0, 1)),
+  digest TEXT NOT NULL,
+  envelope TEXT NOT NULL,
+  recorded INTEGER NOT NULL,
+  PRIMARY KEY(task, window_from, window_through, digest)
+) STRICT;
+CREATE INDEX IF NOT EXISTS task_records_window ON task_records(window_from, window_through, task);
+`;
+
 function atomic(db, begin, work) {
   db.exec(begin);
   try {
@@ -64,10 +78,13 @@ export function store(file) {
   try {
     db.exec('PRAGMA busy_timeout = 4000; PRAGMA foreign_keys = ON;');
     const version = db.prepare('PRAGMA user_version').get().user_version;
-    ensure(version === 0 || version === 1, 'database_version', 'Unknown database version');
+    ensure(version >= 0 && version <= 2, 'database_version', 'Unknown database version');
     db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
     if (version === 0) {
       atomic(db, 'BEGIN IMMEDIATE', () => db.exec(SCHEMA + ' PRAGMA user_version = 1;'));
+    }
+    if (version < 2) {
+      atomic(db, 'BEGIN IMMEDIATE', () => db.exec(TASK_SCHEMA + ' PRAGMA user_version = 2;'));
     }
   } catch (error) {
     db.close();

@@ -3,6 +3,7 @@ import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { decimal, ensure, MAX_PORT, MAX_TIME } from '../config/values.js';
 import { signObservation } from '../observe/wire.js';
+import { signTaskRecord } from '../observe/task.js';
 import { verifyPacket } from '../release/packet.js';
 import { boundaryService } from '../release/service.js';
 
@@ -62,6 +63,9 @@ const operations = {
   init: task(['network', 'baseline'], (service, options) => service.install(json(options.network), json(options.baseline))),
   stage: task(['input'], (service, options) => service.stage(json(options.input))),
   submit: task(['input'], (service, options) => service.submit(json(options.input))),
+  'submit-task': task(['input'], (service, options) => service.submitTask(json(options.input))),
+  tasks: task(['from', 'through'], (service, options) =>
+    service.tasks(window(options), options.task), { task: string }),
   inventory: task(['from', 'through'], (service, options) => service.inventory(window(options), options.collector),
     { collector: string }),
   observation: task(['collector', 'slot'], (service, options) => service.observation(options.collector,
@@ -117,14 +121,22 @@ function sign(args) {
   write(signObservation(json(values.input), privateKey));
 }
 
+function signTask(args) {
+  const values = flags(args, { input: string, 'private-key': string }, ['input', 'private-key']);
+  const privateKey = createPrivateKey(bytes(values['private-key'], limits.key));
+  write(signTaskRecord(json(values.input), privateKey));
+}
+
 try {
   const [command, ...args] = process.argv.slice(2);
   if (command === 'sign') {
     sign(args);
+  } else if (command === 'sign-task') {
+    signTask(args);
   } else if (command === 'verify') {
     verify(args);
   } else if (!command || command === '--help') {
-    process.stdout.write('供热通信边界审查台\nsign | verify | ' + Object.keys(operations).join(' | ') + '\n');
+    process.stdout.write('供热通信边界审查台\nsign | sign-task | verify | ' + Object.keys(operations).join(' | ') + '\n');
   } else {
     ensure(Object.hasOwn(operations, command), 'unknown_command', 'Unknown command');
     local(command, args);

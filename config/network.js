@@ -73,6 +73,24 @@ function collector(raw, zones) {
   return { id: token(raw.id, 'collector id'), zone: owner, publicKey: raw.publicKey };
 }
 
+function taskAuthority(raw) {
+  object(raw, ['id', 'publicKey'], 'task authority');
+  collectorKey(raw.publicKey);
+  return { id: token(raw.id, 'task authority id'), publicKey: raw.publicKey };
+}
+
+function taskDefinition(raw, contracts, authorities) {
+  object(raw, ['id', 'contract', 'authority'], 'task');
+  const id = token(raw.id, 'task id');
+  const contract = token(raw.contract, 'task contract');
+  const authority = token(raw.authority, 'task authority');
+  const bound = contracts.find((entry) => entry.id === contract);
+  ensure(bound && bound.kind === 'required' && bound.minimum > 0,
+    'task_contract', 'Task must bind a required contract with a positive minimum');
+  ensure(authorities.has(authority), 'task_authority', 'Task authority is not registered');
+  return { id, contract, authority };
+}
+
 function sorted(rows, label) {
   return unique(rows, ({ id }) => id, label).sort((a, b) => lex(a.id, b.id));
 }
@@ -100,7 +118,11 @@ function contractsDoNotConflict(contracts) {
 }
 
 export function loadNetwork(raw) {
-  object(raw, ['version', 'site', 'zones', 'collectors', 'contracts'], 'network');
+  ensure(raw && typeof raw === 'object' && !Array.isArray(raw) &&
+    ['version', 'site', 'zones', 'collectors', 'contracts'].every((key) => Object.hasOwn(raw, key)) &&
+    Object.keys(raw).every((key) =>
+      ['version', 'site', 'zones', 'collectors', 'contracts', 'taskAuthorities', 'tasks'].includes(key)),
+  'shape', 'network requires version, site, zones, collectors, contracts and optional task authorities/tasks');
   ensure(raw.version === 1, 'version', 'Expected network specification version 1');
   const zones = sorted(array(raw.zones, 2, 24, 'zones').map(zone), 'zone ids');
   const zoneIndex = byId(zones, ({ id }) => id);
@@ -112,14 +134,29 @@ export function loadNetwork(raw) {
   const contracts = sorted(array(raw.contracts, 1, 128, 'contracts').map((value) =>
     contract(value, zoneIndex)), 'contract ids');
   contractsDoNotConflict(contracts);
+  const authorityEntries = sorted(array(raw.taskAuthorities ?? [], 0, 24, 'task authorities')
+    .map(taskAuthority), 'task authority ids');
+  unique(authorityEntries, ({ publicKey }) => publicKey, 'task authority public keys');
+  ensure(authorityEntries.every((entry) =>
+    !collectors.some((collectorEntry) => collectorEntry.publicKey === entry.publicKey)),
+  'task_authority', 'Task authority keys must be separate from collector signing keys');
+  const authorities = byId(authorityEntries, ({ id }) => id);
+  const taskEntries = sorted(array(raw.tasks ?? [], 0, 128, 'tasks')
+    .map((value) => taskDefinition(value, contracts, authorities)), 'task ids');
+  unique(taskEntries, ({ contract }) => contract, 'task contracts');
   const observed = new Set(collectors.map((entry) => entry.zone));
   ensure(contracts.some((entry) => entry.kind === 'required') &&
     contracts.filter((entry) => entry.minimum > 0).every((entry) => observed.has(entry.path.source)),
   'contract_source', 'Expected a required path and collectors for required observations');
-  const document = { version: 1, site: token(raw.site, 'site'), zones, collectors, contracts };
+  const document = {
+    version: 1, site: token(raw.site, 'site'), zones, collectors, contracts,
+    taskAuthorities: authorityEntries, tasks: taskEntries,
+  };
   return {
     document, digest: digest(JSON.stringify(document)), zones: zoneIndex, ranges: routes,
     collectors: byId(collectors, ({ id }) => id),
+    taskAuthorities: authorities,
+    tasks: byId(taskEntries, ({ id }) => id),
   };
 }
 

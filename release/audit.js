@@ -2,6 +2,7 @@ import { boundedWindow, ensure } from '../config/values.js';
 import { pinnedObservations } from '../observe/inventory.js';
 import { installation } from '../persistence/database.js';
 import { evaluate } from './analysis.js';
+import { pinnedTaskRecords } from './taskStore.js';
 import { activeNetwork, readPolicy, savedReview } from './workflow.js';
 
 function eventMatches(q, recorded) {
@@ -46,7 +47,10 @@ export function reconstruct(q, reference) {
   const inputs = pinnedObservations(q, network, report.inputs, window);
   ensure(inputs.every(({ recorded: created }) => created <= recorded.created),
     'review_time_integrity', 'Evidence was registered after the saved review');
-  const rebuilt = evaluate(q, network, active, candidate, window, inputs);
+  const taskRecords = pinnedTaskRecords(q, network, report.taskInputs ?? [], window);
+  ensure(taskRecords.every(({ recorded: created }) => created <= recorded.created),
+    'review_time_integrity', 'Task evidence was registered after the saved review');
+  const rebuilt = evaluate(q, network, active, candidate, window, inputs, taskRecords);
   ensure(rebuilt.digest === reference && eventMatches(q, recorded),
     'review_integrity', 'Review cannot be reconstructed from saved evidence and audit event');
   return {
